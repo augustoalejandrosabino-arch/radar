@@ -1162,3 +1162,6 @@ select {
   .entry-card.has-attention .entry-facts { padding-right: 6rem; }
   .entry-facts dd { overflow-wrap: break-word; }
 }
+
+/* v0.4.0: botón de sincronización en curso */
+.button[disabled] { opacity: .55; cursor: wait; }

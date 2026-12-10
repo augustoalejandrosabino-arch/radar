@@ -1,4 +1,4 @@
-// R.A.D.A.R. web v0.3.0 — todo en el navegador. Datos: localStorage (respaldo JSON exportable).
+// R.A.D.A.R. web v0.4.0 — todo en el navegador. Datos: localStorage (respaldo JSON exportable).
 const TZ = -3 * 36e5, H = 36e5, D = 24 * H, KEY = "radar.v1"; // Argentina: UTC-3 fijo
 const OPEN = ["pending", "in_progress"];
 const ST = { pending: "Pendiente", in_progress: "En curso", done: "Hecho", discarded: "Descartado" };
@@ -137,8 +137,8 @@ function shell(view, scope, body) {
   return `<a class="skip-link" href="#contenido">Saltar al contenido</a><div class="app-shell"><aside class="sidebar" aria-label="Navegación principal">
   <a class="brand" href="#active/${scope}/all" aria-label="R.A.D.A.R., inicio"><span class="radar-mark" aria-hidden="true"><i></i></span><span class="wordmark">R<span>.</span>A<span>.</span>D<span>.</span>A<span>.</span>R<span>.</span></span><small>Registro Activo de<br>Asuntos Relevantes</small></a>
   <nav class="view-nav">${nav}</nav>
-  <footer class="sidebar-meta"><span>Archivo central R.A.D.A.R.</span><span>Versión web 0.3.0</span><span>Siluetas disponibles: 100/100</span>
-  <button class="button" type="button" data-act="export">Exportar respaldo</button><label class="button">Importar respaldo<input type="file" accept="application/json" data-import hidden></label></footer></aside>
+  <footer class="sidebar-meta"><span>Archivo central R.A.D.A.R.</span><span>Versión web 0.4.0</span><span>Siluetas disponibles: 100/100</span>
+  ${syncBlock()}<button class="button" type="button" data-act="export">Exportar respaldo</button><label class="button">Importar respaldo<input type="file" accept="application/json" data-import hidden></label></footer></aside>
   <main id="contenido" class="main-content">${notice ? `<div class="notice notice-${notice.t}" role="${notice.t === "error" ? "alert" : "status"}">${esc(notice.m)}<button type="button" aria-label="Cerrar aviso" data-act="dismiss">×</button></div>` : ""}${body}</main></div>`;
 }
 
@@ -185,6 +185,103 @@ function render() {
   document.getElementById("app").innerHTML = shell(view, scope, body); formErr = null;
 }
 
+// ---- Sincronización con Google Drive (v0.4.0) ----
+// Archivo visible "radar-datos.json" en tu Drive. Permiso mínimo (drive.file): la app sólo ve archivos que ella misma creó.
+const SYNC_KEY = "radar.sync", FILE_NAME = "radar-datos.json", SCOPE = "https://www.googleapis.com/auth/drive.file";
+const API = "https://www.googleapis.com/drive/v3/files", UP = "https://www.googleapis.com/upload/drive/v3/files";
+let syncState = { busy: false, fileId: null, last: null }, token = null, tokenExp = 0;
+try { Object.assign(syncState, JSON.parse(localStorage.getItem(SYNC_KEY) || "{}"), { busy: false }); } catch (e) {}
+const saveSync = () => { try { localStorage.setItem(SYNC_KEY, JSON.stringify({ fileId: syncState.fileId, last: syncState.last })); } catch (e) {} };
+
+function syncBlock() {
+  const ok = (window.RADAR_CONFIG || {}).clientId;
+  const st = syncState.busy ? "Sincronizando…" : syncState.last ? `Última sincronización: ${fDT(syncState.last)}` : "Sin sincronizar todavía";
+  return `<span>${esc(st)}</span><button class="button button-ink" type="button" data-act="sync" ${syncState.busy ? "disabled" : ""}>${ok ? "Sincronizar con Drive" : "Sincronizar (sin configurar)"}</button>`;
+}
+
+function loadGis() {
+  if (window.google && google.accounts && google.accounts.oauth2) return Promise.resolve();
+  return new Promise((res, rej) => {
+    const s = document.createElement("script"); s.src = "https://accounts.google.com/gsi/client"; s.async = true;
+    s.onload = res; s.onerror = () => rej(new Error("No se pudo cargar el acceso de Google. Revisá tu conexión a internet."));
+    document.head.appendChild(s);
+  });
+}
+
+function getToken() {
+  if (token && Date.now() < tokenExp - 60000) return Promise.resolve(token);
+  const id = (window.RADAR_CONFIG || {}).clientId;
+  if (!id) return Promise.reject(new Error("Falta configurar el ID de cliente de Google en el archivo config.js."));
+  return loadGis().then(() => new Promise((res, rej) => {
+    const tc = google.accounts.oauth2.initTokenClient({
+      client_id: id, scope: SCOPE,
+      callback: r => { if (r.error) rej(new Error("Google no autorizó el acceso (" + r.error + ").")); else { token = r.access_token; tokenExp = Date.now() + (r.expires_in || 3600) * 1000; res(token); } },
+      error_callback: er => rej(new Error(er && er.type === "popup_closed" ? "Cerraste la ventana de Google antes de autorizar." : "No se pudo abrir la ventana de Google (revisá si el navegador bloqueó la ventana emergente).")),
+    });
+    tc.requestAccessToken({ prompt: syncState.last ? "" : "consent" });
+  }));
+}
+
+async function drive(url, opt = {}, retry = true) {
+  const t = await getToken();
+  const r = await fetch(url, { ...opt, headers: { ...(opt.headers || {}), Authorization: "Bearer " + t } });
+  if (r.status === 401 && retry) { token = null; return drive(url, opt, false); }
+  if (!r.ok) { const e = new Error(`Google Drive respondió con error ${r.status}.`); e.status = r.status; throw e; }
+  return r;
+}
+
+async function findFile() {
+  if (syncState.fileId) {
+    try { const j = await (await drive(`${API}/${syncState.fileId}?fields=id,trashed`)).json(); if (!j.trashed) return j.id; }
+    catch (e) { if (e.status !== 404) throw e; }
+    syncState.fileId = null;
+  }
+  const q = encodeURIComponent(`name='${FILE_NAME}' and trashed=false`), o = encodeURIComponent("modifiedTime desc");
+  const j = await (await drive(`${API}?q=${q}&orderBy=${o}&fields=files(id,name,modifiedTime)&spaces=drive`)).json();
+  return j.files && j.files[0] ? j.files[0].id : null;
+}
+
+async function createFile(data) {
+  const b = "radarb" + Math.random().toString(36).slice(2);
+  const body = `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name: FILE_NAME, mimeType: "application/json" })}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(data)}\r\n--${b}--`;
+  const j = await (await drive(`${UP}?uploadType=multipart&fields=id`, { method: "POST", headers: { "Content-Type": `multipart/related; boundary=${b}` }, body })).json();
+  return j.id;
+}
+const updateFile = (id, data) => drive(`${UP}/${id}?uploadType=media`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
+
+// Unión por expediente: gana la edición más reciente; los eventos se suman; los números repetidos se reasignan.
+function merge(a, b) {
+  const em = new Map();
+  for (const e of [...(b.entries || []), ...(a.entries || [])]) { const x = em.get(e.id); if (!x || e.updated >= x.updated) em.set(e.id, e); }
+  const entries = [...em.values()].sort((p, q) => p.created - q.created);
+  let max = Math.max((a.next || 1) - 1, (b.next || 1) - 1, ...entries.map(e => e.number || 0));
+  const used = new Set();
+  for (const e of entries) { if (used.has(e.number)) { e.number = ++max; e.updated = Date.now(); } used.add(e.number); }
+  const evm = new Map(); for (const x of [...(b.events || []), ...(a.events || [])]) evm.set(x.id, x);
+  return { entries, events: [...evm.values()].sort((p, q) => p.at - q.at), next: max + 1 };
+}
+
+async function doSync() {
+  if (syncState.busy) return;
+  syncState.busy = true; render();
+  try {
+    if (!navigator.onLine) throw new Error("No hay conexión a internet. Probá de nuevo cuando tengas señal.");
+    try { localStorage.setItem(KEY + ".prev", JSON.stringify(db)); } catch (e) {} // copia de seguridad local previa a unir
+    const id = await findFile(); let merged;
+    if (!id) { merged = db; syncState.fileId = await createFile(db); }
+    else {
+      const remote = await (await drive(`${API}/${id}?alt=media`)).json();
+      if (!remote || !Array.isArray(remote.entries) || !Array.isArray(remote.events)) throw new Error("El archivo de Drive no tiene el formato de R.A.D.A.R. No se modificó nada.");
+      merged = merge(db, remote); await updateFile(id, merged); syncState.fileId = id;
+    }
+    db = merged; save(); syncState.last = now(); saveSync();
+    flash(id ? "Sincronizado: los datos de este dispositivo y los de Drive quedaron unidos." : "Listo: se creó radar-datos.json en tu Drive con tus datos.");
+  } catch (err) {
+    flash(err instanceof SyntaxError ? "El archivo de Drive no se pudo leer. No se modificó nada." : (err.message || "No se pudo sincronizar."), "error");
+  }
+  syncState.busy = false; render();
+}
+
 // ---- Eventos ----
 const cur = id => db.entries.find(x => x.id === id);
 function act(fn, ok) { try { const m = fn(); save(); flash(ok || m || "Listo"); } catch (err) { flash(err.message, "error"); } render(); }
@@ -194,6 +291,7 @@ document.addEventListener("click", ev_ => {
   if (!b) { document.querySelectorAll(".snooze-menu[open]").forEach(m => { if (!m.contains(ev_.target)) m.removeAttribute("open"); }); return; }
   const e = cur(b.dataset.id), a = b.dataset.act;
   if (a === "dismiss") { notice = null; render(); }
+  else if (a === "sync") { doSync(); }
   else if (a === "export") {
     const u = URL.createObjectURL(new Blob([JSON.stringify(db, null, 2)], { type: "application/json" })), l = lp(now()), x = document.createElement("a");
     x.href = u; x.download = `radar-respaldo-${l.y}${p2(l.m + 1)}${p2(l.d)}.json`; x.click(); URL.revokeObjectURL(u);
@@ -233,3 +331,4 @@ document.addEventListener("change", c => {
 window.addEventListener("hashchange", () => { notice = null; render(); });
 setInterval(() => { if (!document.querySelector("details[open], form[data-form=entry]")) render(); }, 60000);
 render();
+if ((window.RADAR_CONFIG || {}).clientId && navigator.onLine) loadGis().catch(() => {}); // precarga el acceso de Google para que el botón responda al instante
