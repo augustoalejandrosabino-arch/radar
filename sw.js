@@ -1,7 +1,7 @@
-// R.A.D.A.R. service worker v0.4.0 — la app abre al instante y sin conexión.
+// R.A.D.A.R. service worker v0.4.1 — la app abre al instante y sin conexión.
 // Estrategia: se sirve lo guardado y se actualiza en segundo plano (la versión nueva se ve en la siguiente apertura).
 // Los datos NO pasan por acá: viven en el navegador (localStorage) y, si querés, en tu Drive.
-const CACHE = "radar-v0.4.0";
+const CACHE = "radar-v0.4.1";
 const CHARS = Array.from({ length: 100 }, (_, i) => `characters/character_${String(i + 1).padStart(3, "0")}.png`);
 const CORE = ["./", "index.html", "app.js", "config.js", "css/radar.css", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", ...CHARS];
 self.addEventListener("install", e => {

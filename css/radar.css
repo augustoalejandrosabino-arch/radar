@@ -1165,3 +1165,11 @@ select {
 
 /* v0.4.0: botón de sincronización en curso */
 .button[disabled] { opacity: .55; cursor: wait; }
+
+/* v0.4.1: en celular el pie del menú se oculta; las herramientas de sincronización y respaldo van al final de la página */
+.mobile-tools { display: none; }
+@media (max-width: 680px) {
+  .mobile-tools { display: grid; gap: 0.6rem; margin-top: 2.5rem; padding-top: 1.2rem; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.72rem; letter-spacing: 0.04em; text-transform: uppercase; }
+  .mobile-tools .button { width: 100%; }
+  .notice { position: sticky; top: 0.5rem; z-index: 30; }
+}

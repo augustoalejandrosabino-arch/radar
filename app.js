@@ -1,4 +1,4 @@
-// R.A.D.A.R. web v0.4.0 — todo en el navegador. Datos: localStorage (respaldo JSON exportable).
+// R.A.D.A.R. web v0.4.1 — todo en el navegador. Datos: localStorage (respaldo JSON exportable).
 const TZ = -3 * 36e5, H = 36e5, D = 24 * H, KEY = "radar.v1"; // Argentina: UTC-3 fijo
 const OPEN = ["pending", "in_progress"];
 const ST = { pending: "Pendiente", in_progress: "En curso", done: "Hecho", discarded: "Descartado" };
@@ -132,14 +132,15 @@ function card(e, view) {
 
 function shell(view, scope, body) {
   const c = counts(scope);
+  const tools = `${syncBlock()}<button class="button" type="button" data-act="export">Exportar respaldo</button><label class="button">Importar respaldo<input type="file" accept="application/json" data-import hidden></label>`;
   const nav = Object.keys(TITLES).map(v => `<a class="nav-item ${v === "attention" ? "nav-attention" : ""} ${v === view ? "is-active" : ""}" href="#${v}/${scope}/all" ${v === view ? 'aria-current="page"' : ""}>
     <span class="nav-icon ${v === "attention" ? "attention-triangle" : ""}" aria-hidden="true">${v === "attention" ? "!" : ICON[v]}</span><span>${TITLES[v]}</span><strong>${c[v]}</strong></a>`).join("");
   return `<a class="skip-link" href="#contenido">Saltar al contenido</a><div class="app-shell"><aside class="sidebar" aria-label="Navegación principal">
   <a class="brand" href="#active/${scope}/all" aria-label="R.A.D.A.R., inicio"><span class="radar-mark" aria-hidden="true"><i></i></span><span class="wordmark">R<span>.</span>A<span>.</span>D<span>.</span>A<span>.</span>R<span>.</span></span><small>Registro Activo de<br>Asuntos Relevantes</small></a>
   <nav class="view-nav">${nav}</nav>
-  <footer class="sidebar-meta"><span>Archivo central R.A.D.A.R.</span><span>Versión web 0.4.0</span><span>Siluetas disponibles: 100/100</span>
-  ${syncBlock()}<button class="button" type="button" data-act="export">Exportar respaldo</button><label class="button">Importar respaldo<input type="file" accept="application/json" data-import hidden></label></footer></aside>
-  <main id="contenido" class="main-content">${notice ? `<div class="notice notice-${notice.t}" role="${notice.t === "error" ? "alert" : "status"}">${esc(notice.m)}<button type="button" aria-label="Cerrar aviso" data-act="dismiss">×</button></div>` : ""}${body}</main></div>`;
+  <footer class="sidebar-meta"><span>Archivo central R.A.D.A.R.</span><span>Versión web 0.4.1</span><span>Siluetas disponibles: 100/100</span>
+  ${tools}</footer></aside>
+  <main id="contenido" class="main-content">${notice ? `<div class="notice notice-${notice.t}" role="${notice.t === "error" ? "alert" : "status"}">${esc(notice.m)}<button type="button" aria-label="Cerrar aviso" data-act="dismiss">×</button></div>` : ""}${body}<section class="mobile-tools" aria-label="Sincronización y respaldo"><span>Versión web 0.4.1</span>${tools}</section></main></div>`;
 }
 
 function pageList(view, scope, rs) {
